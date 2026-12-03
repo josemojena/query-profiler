@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **`QUERY_PROFILER_DISABLED=1` with the Vite plugin.** The plugin still added the bar to the page,
+  which then failed to load its code (`Failed to fetch dynamically imported module …/_profiler/ui.js`)
+  and logged an error on every page, so end-to-end suites that fail on page errors failed; it also
+  kept profiling each request and setting `X-Debug-Token`. With the profiler off (that switch, or
+  `NODE_ENV=test`), the plugin now adds nothing to the dev server or the page. Fixes #46.
+
 ## 0.4.2
 
 The last details of the query analysis. A PostgreSQL index with `text_pattern_ops` or another

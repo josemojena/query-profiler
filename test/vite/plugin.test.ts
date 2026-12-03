@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createServer as createHttpServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createLogger, createServer, type Plugin, type UserConfig, type ViteDevServer } from "vite";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   beginQuery,
   clearProfiles,
@@ -26,6 +26,14 @@ const app: Plugin = {
         response.end("<!doctype html><title>app</title>");
       }, 1);
     }),
+};
+
+const CLIENT_ENTRY = "/app/entry.client.tsx";
+// Stands in for React Router's client entry, without the file on disk.
+const clientEntry: Plugin = {
+  name: "client-entry",
+  resolveId: (id) => (id === CLIENT_ENTRY ? id : undefined),
+  load: (id) => (id === CLIENT_ENTRY ? "export {};" : undefined),
 };
 
 const transform = (plugin: Plugin, command: "serve" | "build", id: string, ssr = false) => {
@@ -192,7 +200,70 @@ describe("the Vite plugin", () => {
     });
   });
 
+  describe("in the dev server, with the profiler disabled", () => {
+    let vite: ViteDevServer;
+    let http: Server;
+    let origin: string;
+    const logged: string[] = [];
+
+    beforeAll(async () => {
+      vi.stubEnv("NODE_ENV", "development");
+      vi.stubEnv("QUERY_PROFILER_DISABLED", "1");
+      vite = await createServer({
+        configFile: false,
+        appType: "custom",
+        customLogger: {
+          ...createLogger("silent"),
+          info: (line: string) => void logged.push(line),
+        },
+        plugins: [queryProfiler({ log: true }), app, clientEntry],
+        server: { middlewareMode: true, hmr: false },
+      });
+      http = createHttpServer(vite.middlewares);
+      await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+      origin = `http://localhost:${(http.address() as AddressInfo).port}`;
+    }, 30_000);
+    afterAll(async () => {
+      http.close();
+      await vite.close();
+      vi.unstubAllEnvs();
+    });
+    beforeEach(() => clearProfiles());
+
+    it("profiles nothing and leaves the app's answers untouched", async () => {
+      const response = await fetch(`${origin}/products`, { headers: { Accept: "text/html" } });
+      expect(await response.text()).toContain("<title>app</title>");
+      expect(response.headers.get("X-Debug-Token")).toBeNull();
+      expect(response.headers.get("Server-Timing")).toBeNull();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(listProfiles()).toHaveLength(0);
+    });
+
+    it("serves no profiler routes, and leaves them to the app", async () => {
+      for (const path of [
+        "/_profiler/api/profiles",
+        "/_profiler/ui.js",
+        "/_profiler/ui.js?import",
+      ]) {
+        const response = await fetch(`${origin}${path}`, { redirect: "manual" });
+        expect(await response.text()).toContain("<title>app</title>");
+      }
+    });
+
+    it("puts no bar in the app's client entry", async () => {
+      const entry = await vite.environments.client.transformRequest(CLIENT_ENTRY);
+      expect(entry?.code ?? "").not.toContain("virtual:query-profiler/bar");
+    });
+
+    it("prints nothing in the terminal", () => {
+      expect(logged.filter((line) => line.includes("query-profiler"))).toEqual([]);
+    });
+  });
+
   describe("the bar", () => {
+    beforeEach(() => vi.stubEnv("NODE_ENV", "development"));
+    afterEach(() => vi.unstubAllEnvs());
+
     const ENTRIES = [
       "/app/node_modules/@react-router/dev/dist/config/defaults/entry.client.tsx",
       "/app/app/entry.client.tsx",
@@ -210,6 +281,14 @@ describe("the Vite plugin", () => {
       expect(transform(queryProfiler(), "serve", ENTRIES[0]!, true)).toBeUndefined();
       expect(transform(queryProfiler(), "serve", "/app/app/root.tsx")).toBeUndefined();
       expect(transform(queryProfiler(), "build", ENTRIES[0]!)).toBeUndefined();
+    });
+
+    it("stays out when the profiler is off: QUERY_PROFILER_DISABLED=1, or a test run", () => {
+      vi.stubEnv("QUERY_PROFILER_DISABLED", "1");
+      expect(transform(queryProfiler(), "serve", ENTRIES[0]!)).toBeUndefined();
+      vi.stubEnv("QUERY_PROFILER_DISABLED", "");
+      vi.stubEnv("NODE_ENV", "test");
+      expect(transform(queryProfiler(), "serve", ENTRIES[0]!)).toBeUndefined();
     });
 
     it("reads the page's token from Server-Timing when the page gives none", () => {

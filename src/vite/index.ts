@@ -24,13 +24,14 @@ export interface QueryProfilerOptions {
 }
 
 /**
- * In development, serves the profiler's API and the bar's code under `base`. In every mode,
+ * In development, serves the profiler's API and the bar's code under `base`; with the profiler off
+ * (QUERY_PROFILER_DISABLED=1, a test run), adds nothing to the server or the page. In every mode,
  * lets Vite process the profiler's entries, so the `development` entry is used in dev and
  * the no-op one is inlined in builds: production never needs them installed.
  */
 export function queryProfiler(options: QueryProfilerOptions = {}): Plugin {
   const base = options.base ?? DEFAULT_BASE;
-  let serving = false;
+  let active = false;
   return {
     name: "query-profiler",
     config: () => ({ ssr: { noExternal: [/^query-profiler(\/|$)/] } }),
@@ -42,15 +43,16 @@ export function queryProfiler(options: QueryProfilerOptions = {}): Plugin {
     },
     // In development, the app's client entry brings the bar first, before the app hydrates.
     transform(code, id, options) {
-      if (serving && !options?.ssr && CLIENT_ENTRY.test(id))
+      if (active && !options?.ssr && CLIENT_ENTRY.test(id))
         return { code: `import ${JSON.stringify(BAR_MODULE)};${code}`, map: null };
       return undefined;
     },
     configResolved(config) {
-      serving = config.command === "serve";
+      active = config.command === "serve" && enabled();
     },
     configureServer(server) {
-      if (enabled()) serveScripts((line) => server.config.logger.info(line));
+      if (!active) return undefined;
+      serveScripts((line) => server.config.logger.info(line));
       server.middlewares.use(base, (req, res, fail) => {
         serve(server, req, res).catch((error: unknown) => fail(error));
       });
