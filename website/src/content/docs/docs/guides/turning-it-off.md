@@ -13,8 +13,8 @@ In development, set `QUERY_PROFILER_DISABLED=1` to switch it off, for example in
 suite:
 
 - requests are not profiled;
-- the `/_profiler` API answers `404`;
-- the bar shows nothing.
+- `/_profiler` and its API are not served;
+- the bar is not added to the page, so nothing on it loads or fails.
 
 ```ts
 // playwright.config.ts

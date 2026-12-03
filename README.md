@@ -432,8 +432,8 @@ Every profiled response carries `X-Debug-Token`.
 It only runs in development: with `NODE_ENV=development`, or with `NODE_ENV` unset, as servers
 without a bundler leave it. `NODE_ENV=production` or `test` keep it off, so your app's own
 test runs are never profiled. `QUERY_PROFILER_DISABLED=1` turns it off in development too
-(end-to-end suites, for one): requests are not profiled, the API answers 404 and the bar shows
-nothing. Production builds resolve every package to its no-op entry, and plain `node` without the
+(end-to-end suites, for one): requests are not profiled, `/_profiler` and its API are not served,
+and the bar is not added to the page. Production builds resolve every package to its no-op entry, and plain `node` without the
 preload does too.
 
 ## Security and privacy
