@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.4.3
+
+`QUERY_PROFILER_DISABLED=1` now turns the Vite plugin off too: no bar on the page, and no errors
+from it in end-to-end suites. The npm page also opens with a short recording of the bar, the N+1
+fix and Explain, and npm search finds the package by every database it supports.
 
 ### Fixed
 
